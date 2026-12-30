@@ -91,13 +91,16 @@ function movie(k){
  const m={v,k,busy:false,requested:0,ready:false,failed:false};
  movies.set(k,m);v.muted=true;v.playsInline=true;v.preload='auto';
  const settle=()=>{
-  if(v.seeking||v.readyState<2||!v.videoWidth)return;
+  if(v.seeking||v.readyState<2||!v.videoWidth||movies.get(k)!==m)return;
+  if(m.ready&&!m.busy&&m.settled===m.requested&&!m.bad)return;
+  m.settled=m.requested;
   m.busy=false;m.ready=true;
   if(k==='loft'){
    if(frameGoal<0)return;
    showLoft(m);
   }else if(group(wanted)===k&&wanted!==0&&wanted!==363&&wanted!==endpoints[k]){
-   if(shown<0||group(shown)!==k||Math.abs(m.requested+k-wanted)<=Math.abs(shown-wanted))present(v,k+m.requested);
+   if(shown!==k+m.requested&&(m.requested+k===wanted||
+    (group(shown)===k&&Math.abs(m.requested+k-wanted)<Math.abs(shown-wanted))))present(v,k+m.requested);
   }
   seek(m)
  };
@@ -111,6 +114,7 @@ function seek(m){
  const {v,k}=m;
  if(!m.ready||m.failed||m.busy||v.seeking)return;
  if(k==='loft'?frameGoal<0:group(wanted)!==k)return;
+ if(k!=='loft'&&(wanted===0||wanted===endpoints[k]))return;
  const local=k==='loft'?frameGoal:wanted-k;
  if(local===m.requested){
   if(k==='loft'&&film.hidden&&v.readyState>=2){showLoft(m)}
@@ -136,11 +140,16 @@ function stream(i){
  nightLevel=level;
  if(reduced.matches)return;
  const keep=new Set([k]);
- if(p>.36&&p<.45)keep.add(121);
- if(p>.61&&p<.72)keep.add(243);
+ if(p>.30&&p<.45)keep.add(121);
+ if(p>.57&&p<.72)keep.add(243);
  if(p>.96&&p<1.63)keep.add('loft');
  if(p>1.23&&p<1.41||p>2.02&&p<2.28)keep.add(0);
  if(p>1.47&&p<1.65)keep.add(425);
+ // Keep a recently used neighbour warm for small direction changes.
+ if(movies.has(0)&&(p>=.45&&p<.54||p>=1.65&&p<1.75))keep.add(0);
+ if(movies.has(121)&&p>=.72&&p<.81)keep.add(121);
+ if(movies.has(243)&&p>.64&&p<.72)keep.add(243);
+ if(movies.has(425)&&p>=1.65&&p<2.29)keep.add(425);
  if(p>2.3)keep.clear();
  for(const key of movies.keys())if(!keep.has(key))release(key);
  for(const key of keep){
@@ -264,14 +273,26 @@ stream(i);
  }
  if(timer&&(i!==363||p>=1.09||reduced.matches)){clearInterval(timer);timer=0;for(let j=355;j<363;j++)stills.delete(j)}
 }
-let queued=false,stamp=0;
+let queued=false,stamp=0,velocity=0;
 function schedule(){if(!queued){queued=true;requestAnimationFrame(step)}}
 function step(now){
  queued=false;
  const goal=timeline(),delta=goal-p;
- const dt=Math.max(8,Math.min(34,now-stamp||16));stamp=now;
- const ease=!reduced.matches&&Math.abs(delta)<.2&&Math.abs(delta)>.00035&&goal<2.28;
- update(ease?p+delta*(1-Math.exp(-dt/75)):goal);
+ const elapsed=now-stamp,dt=elapsed>60?16.67:Math.max(5,Math.min(32,elapsed));stamp=now;
+ const ease=!reduced.matches&&Math.abs(delta)<.85&&Math.abs(delta)>.00025&&goal<2.28&&p<2.28;
+ let next=goal;
+ if(ease){
+  // Critically damped response with no overshoot when direction changes.
+  if(velocity*delta<0)velocity=0;
+  const omega=1/46,decay=Math.exp(-omega*dt);
+  const residual=velocity-omega*delta;
+  const move=delta+(-delta+residual*dt)*decay;
+  velocity=(velocity-omega*residual*dt)*decay;
+  const limit=dt*(.00046+Math.abs(delta)*.006);
+  next=p+Math.sign(delta)*Math.min(Math.abs(delta),Math.abs(move),limit);
+  if(Math.abs(move)>limit)velocity=(next-p)/dt;
+ }else velocity=0;
+ update(next);
  if(ease&&host.getBoundingClientRect().bottom>=0)schedule()
 }
 function resize(){
