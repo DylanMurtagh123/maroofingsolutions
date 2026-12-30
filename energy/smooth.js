@@ -22,10 +22,52 @@ const stills=new Map(), movies=new Map();
 const group=i=>i<121?0:i<243?121:i<364?243:425;
 const endpoints={0:120,121:242,243:363,425:546};
 let lastSource=null,frameGoal=-1,nightLevel=-1;
+// On phones, a seek can resolve before the decoded pixels are available.
+const frameBuffer=document.createElement('canvas'),probe=document.createElement('canvas');
+frameBuffer.width=compact?960:1;frameBuffer.height=compact?540:1;
+probe.width=12;probe.height=8;
+const staging=frameBuffer.getContext('2d',{willReadFrequently:true}),sample=probe.getContext('2d',{willReadFrequently:true});
+function verified(v,i,loft=false){
+ if(!compact)return v;
+ const key=loft?'loft':group(i),m=movies.get(key);
+ if(!m||m.v!==v)return null;
+ const valid=()=>{
+  try{
+   staging.clearRect(0,0,960,540);
+   staging.drawImage(v,0,0,960,540);
+   sample.clearRect(0,0,12,8);
+   sample.drawImage(frameBuffer,0,0,12,8);
+   const pixels=sample.getImageData(0,0,12,8).data;
+   let lit=0;
+   for(let j=0;j<pixels.length;j+=4)
+    if(pixels[j+3]>230&&Math.max(pixels[j],pixels[j+1],pixels[j+2])>20)lit++;
+   return lit>=5
+  }catch{return false}
+ };
+ if(valid()){m.bad=0;clearTimeout(m.retry);return frameBuffer}
+ clearTimeout(m.retry);
+ if(m.badIndex!==i){m.badIndex=i;m.bad=0}
+ if(++m.bad<=3)m.retry=setTimeout(()=>{
+  if(movies.get(key)!==m||v.seeking||m.busy||v.readyState<2)return;
+  if(loft&&frameGoal===i)showLoft(m);
+  else if(!loft&&wanted===i)present(v,i)
+ },45);
+ else if(!loft&&wanted===i){
+  const im=still(i);if(im.ready)present(im,i);
+  if(i!==0&&i!==endpoints[key]&&(i<355||i>425))stills.delete(i)
+ }
+ return null
+}
+function showLoft(m){
+ const source=verified(m.v,m.requested,true);
+ if(source){fc.drawImage(source,0,0,film.width,film.height);film.hidden=false}
+}
 function present(im,i){
  if(!im||!(im.videoWidth||im.naturalWidth))return;
  if(im.videoWidth&&(im.seeking||im.readyState<2))return;
- draw(im,i);lastSource=im;shown=i;
+ const source=im.videoWidth?verified(im,i):im;
+ if(!source)return;
+ draw(source,i);lastSource=source===frameBuffer?null:im;shown=i;
 }
 function still(i){
  if(stills.has(i))return stills.get(i);
@@ -40,7 +82,7 @@ function still(i){
 function fallback(){const a=group(wanted);return wanted-a>60?endpoints[a]:a}
 function release(k){
  const m=movies.get(k);if(!m)return;
- movies.delete(k);const v=m.v;
+ clearTimeout(m.retry);movies.delete(k);const v=m.v;
  v.onloadeddata=v.onseeked=v.oncanplay=v.onerror=null;v.removeAttribute('src');v.load()
 }
 function movie(k){
@@ -53,7 +95,7 @@ function movie(k){
   m.busy=false;m.ready=true;
   if(k==='loft'){
    if(frameGoal<0)return;
-   fc.drawImage(v,0,0,film.width,film.height);film.hidden=false;
+   showLoft(m);
   }else if(group(wanted)===k&&wanted!==0&&wanted!==363&&wanted!==endpoints[k]){
    if(shown<0||group(shown)!==k||Math.abs(m.requested+k-wanted)<=Math.abs(shown-wanted))present(v,k+m.requested);
   }
@@ -71,7 +113,7 @@ function seek(m){
  if(k==='loft'?frameGoal<0:group(wanted)!==k)return;
  const local=k==='loft'?frameGoal:wanted-k;
  if(local===m.requested){
-  if(k==='loft'&&film.hidden&&v.readyState>=2){fc.drawImage(v,0,0,film.width,film.height);film.hidden=false}
+  if(k==='loft'&&film.hidden&&v.readyState>=2){showLoft(m)}
   else if(k!=='loft'&&shown!==wanted&&wanted!==0&&wanted!==endpoints[k])present(v,wanted);
   return
  }
@@ -205,8 +247,8 @@ motes.style.opacity=+loft.style.opacity*(variant==="C"?.76:1);
 motes.style.transformOrigin='65% 43%';
 motes.style.transform='scale('+(1+.17*glide)+')';
 canvas.style.transformOrigin='50% 0%';
-canvas.style.transform=lift>0&&p<1.41?'scale('+(1+.045*lift)+')':'none';
-canvas.style.filter=lift>0&&lift<1&&p<1.41?'brightness('+(1-.45*lift)+')':'none';
+canvas.style.transform=!compact&&lift>0&&p<1.41?'scale('+(1+.045*lift)+')':'none';
+canvas.style.filter=!compact&&lift>0&&lift<1&&p<1.41?'brightness('+(1-.45*lift)+')':'none';
 $('#crop').hidden=true;
 stream(i);
 
