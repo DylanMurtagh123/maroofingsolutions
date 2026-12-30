@@ -16,7 +16,7 @@ $('#brand').onclick=()=>go(0);$('#action').onclick=()=>go(scene===8?0:1);$('#pre
 function tick(now){if(!auto)return;let t=clamp((now-epoch)/63480);scrollTo({top:t*height(),behavior:'instant'});if(t===1)stop();else requestAnimationFrame(tick)}
 $('#play').onclick=()=>{if(auto)return stop();epoch=performance.now()-63480*(p>2.75?0:scrollY/height());auto=true;$('#play').textContent='Ⅱ';$('#play').ariaLabel='Pause tour';requestAnimationFrame(tick)};
 for(const e of ['wheel','touchstart','keydown'])addEventListener(e,stop,{passive:true});
-const compact=matchMedia('(max-width: 760px), (pointer: coarse)').matches||innerWidth<760;
+const compact=navigator.maxTouchPoints>0||matchMedia('(max-width: 760px), (pointer: coarse)').matches||innerWidth<760;
 const quality=compact?540:1080;
 const stills=new Map(), movies=new Map();
 const group=i=>i<121?0:i<243?121:i<364?243:425;
@@ -91,16 +91,13 @@ function movie(k){
  const m={v,k,busy:false,requested:0,ready:false,failed:false};
  movies.set(k,m);v.muted=true;v.playsInline=true;v.preload='auto';
  const settle=()=>{
-  if(v.seeking||v.readyState<2||!v.videoWidth||movies.get(k)!==m)return;
-  if(m.ready&&!m.busy&&m.settled===m.requested&&!m.bad)return;
-  m.settled=m.requested;
+  if(v.seeking||v.readyState<2||!v.videoWidth)return;
   m.busy=false;m.ready=true;
   if(k==='loft'){
    if(frameGoal<0)return;
    showLoft(m);
   }else if(group(wanted)===k&&wanted!==0&&wanted!==363&&wanted!==endpoints[k]){
-   if(shown!==k+m.requested&&(m.requested+k===wanted||
-    (group(shown)===k&&Math.abs(m.requested+k-wanted)<Math.abs(shown-wanted))))present(v,k+m.requested);
+   if(shown<0||group(shown)!==k||Math.abs(m.requested+k-wanted)<=Math.abs(shown-wanted))present(v,k+m.requested);
   }
   seek(m)
  };
@@ -114,7 +111,6 @@ function seek(m){
  const {v,k}=m;
  if(!m.ready||m.failed||m.busy||v.seeking)return;
  if(k==='loft'?frameGoal<0:group(wanted)!==k)return;
- if(k!=='loft'&&(wanted===0||wanted===endpoints[k]))return;
  const local=k==='loft'?frameGoal:wanted-k;
  if(local===m.requested){
   if(k==='loft'&&film.hidden&&v.readyState>=2){showLoft(m)}
@@ -124,6 +120,54 @@ function seek(m){
  m.busy=true;m.requested=local;
  try{v.currentTime=Math.min((local+.25)/24,v.duration-.002)}
  catch{m.failed=true;m.busy=false;if(k!=='loft')drawFallback()}
+}
+// A bounded strip cache shared by manual scrolling and Play on touch devices.
+const strips=new Map(), positions=new Map();
+let loftShown=-1;
+function strip(k,n){
+ if(n<0||n>20)return;
+ const id=k+'-'+n;
+ let item=strips.get(id);
+ if(item){strips.delete(id);strips.set(id,item);return item}
+ const im=new Image();item={im};strips.set(id,item);
+ if(strips.size>6)strips.delete(strips.keys().next().value);
+ im.onload=async()=>{
+  try{if(im.decode)await im.decode()}catch{if(!im.naturalWidth)return}
+  if(strips.get(id)!==item)return;
+  item.ready=true;
+  const i=k==='loft'?frameGoal:wanted-k;
+  if((k==='loft'||group(wanted)===k)&&Math.floor(i/6)===n)renderStrip(k,i);
+ };
+ im.onerror=()=>{if(strips.get(id)===item){strips.delete(id);if(k!=='loft'&&group(wanted)===k)drawFallback()}};
+ im.src='energy/sheets/'+id+'.jpg';
+ return item
+}
+function renderStrip(k,i){
+ const loft=k==='loft',index=loft?i:k+i;
+ if(!loft&&(index===0||index===endpoints[k]))return;
+ if(loft?loftShown===i&&!film.hidden:shown===index)return;
+ const tile=strip(k,Math.floor(i/6));
+ if(!tile?.ready)return;
+ const sx=i%2*960,sy=Math.floor(i%6/2)*540;
+ if(loft){
+  fc.drawImage(tile.im,sx,sy,960,540,0,0,film.width,film.height);
+  film.hidden=false;loftShown=i;
+ }else{
+  draw(tile.im,index,[sx,sy,960,540]);shown=index;lastSource=null
+ }
+}
+function mobileFrame(k,i){
+ const n=Math.floor(i/6),prev=positions.get(k);
+ const direction=prev&&i<prev.i?-1:prev&&i===prev.i?prev.direction:1;
+ positions.set(k,{i,direction});
+ strip(k,n);renderStrip(k,i);
+ strip(k,n+direction);strip(k,n+2*direction);
+ if(k===0&&p>.33&&p<.45)strip(121,0);
+ if(k===121&&p>.60)strip(243,0);
+ if(k===243&&p>.95)strip('loft',0);
+ if(k==='loft'&&p>1.27&&p<1.41)strip(0,19);
+ if(k===0&&p>1.55&&p<1.65)strip(425,0);
+ if(k===425&&p>2.12)strip(0,4)
 }
 function stream(i){
  wanted=i;
@@ -139,17 +183,17 @@ function stream(i){
  }
  nightLevel=level;
  if(reduced.matches)return;
+ if(compact){
+  if(p<2.3&&(p<.97||p>1.41))mobileFrame(k,i-k);
+  return
+ }
  const keep=new Set([k]);
  if(p>.30&&p<.45)keep.add(121);
  if(p>.57&&p<.72)keep.add(243);
  if(p>.96&&p<1.63)keep.add('loft');
  if(p>1.23&&p<1.41||p>2.02&&p<2.28)keep.add(0);
  if(p>1.47&&p<1.65)keep.add(425);
- // Keep a recently used neighbour warm for small direction changes.
- if(movies.has(0)&&(p>=.45&&p<.54||p>=1.65&&p<1.75))keep.add(0);
- if(movies.has(121)&&p>=.72&&p<.81)keep.add(121);
- if(movies.has(243)&&p>.64&&p<.72)keep.add(243);
- if(movies.has(425)&&p>=1.65&&p<2.29)keep.add(425);
+ if(movies.has(0)&&p>=.45&&p<.52)keep.add(0);
  if(p>2.3)keep.clear();
  for(const key of movies.keys())if(!keep.has(key))release(key);
  for(const key of keep){
@@ -163,6 +207,7 @@ function stream(i){
 function animateLoft(){
  frameGoal=reduced.matches||p<.97||p>1.6?-1:Math.round(120*range(1.112,1.54));
  if(frameGoal<0){film.hidden=true;return}
+ if(compact){if(p<=1.55)mobileFrame('loft',frameGoal);return}
  seek(movie('loft'))
 }
 function dusk(x,y,W,H){
@@ -208,14 +253,14 @@ function dusk(x,y,W,H){
  }finally{ctx.restore()}
 }
 
-function draw(im,index){
+function draw(im,index,crop){
 let w=canvas.width,h=canvas.height,s=Math.max(w/1440,h/810),W=1440*s,H=810*s;
 let focus=index>=425?.545+.13*Math.sin(Math.PI*(index-425)/121):index<=120?.545:index<243?.545+.25*Math.sin(Math.PI*(index-121)/121):.55+.15*Math.sin(Math.PI*(index-243)/120)-.06*(index-243)/120;
 let x=Math.min(0,Math.max(w-W,w*.5-W*focus)),y=(h-H)*.5;
 if(w<h){W*=.75;H*=.75;W=Math.max(W,w);H=W*9/16;y=h*.075;x=Math.min(0,Math.max(w-W,w*.5-W*focus));ctx.fillStyle='#0b1520';ctx.fillRect(0,0,w,y);ctx.fillRect(0,y+H,w,h)}
 if(index===0){const r=w/innerWidth;Object.assign($('#night').style,{left:x/r+'px',top:y/r+'px',width:W/r+'px',height:H/r+'px'})}
 ctx.imageSmoothingQuality="high";
-ctx.drawImage(im,x,y,W,H);if(index===0)dusk(x,y,W,H);return [x,y,W,H]}
+if(crop)ctx.drawImage(im,...crop,x,y,W,H);else ctx.drawImage(im,x,y,W,H);if(index===0)dusk(x,y,W,H);return [x,y,W,H]}
 const motes=$('#motes');
 let seed=795;
 const rnd=()=>((seed=seed*16807%2147483647)/2147483647);
@@ -264,7 +309,7 @@ stream(i);
  if(i===363&&p<1.09&&!reduced.matches&&!timer){
   for(let j=355;j<363;j++)still(j);
   timer=setInterval(()=>{
-   if(shown!==363||document.hidden)return;
+   if(shown!==363||document.hidden||compact&&p>1.035)return;
    const im=stills.get(355+fan++%9);
    if(!im?.ready||!stills.get(363)?.ready)return;
    const [x,y,W,H]=draw(stills.get(363),363);
@@ -273,26 +318,14 @@ stream(i);
  }
  if(timer&&(i!==363||p>=1.09||reduced.matches)){clearInterval(timer);timer=0;for(let j=355;j<363;j++)stills.delete(j)}
 }
-let queued=false,stamp=0,velocity=0;
+let queued=false,stamp=0;
 function schedule(){if(!queued){queued=true;requestAnimationFrame(step)}}
 function step(now){
  queued=false;
  const goal=timeline(),delta=goal-p;
- const elapsed=now-stamp,dt=elapsed>60?16.67:Math.max(5,Math.min(32,elapsed));stamp=now;
- const ease=!reduced.matches&&Math.abs(delta)<.85&&Math.abs(delta)>.00025&&goal<2.28&&p<2.28;
- let next=goal;
- if(ease){
-  // Critically damped response with no overshoot when direction changes.
-  if(velocity*delta<0)velocity=0;
-  const omega=1/46,decay=Math.exp(-omega*dt);
-  const residual=velocity-omega*delta;
-  const move=delta+(-delta+residual*dt)*decay;
-  velocity=(velocity-omega*residual*dt)*decay;
-  const limit=dt*(.00046+Math.abs(delta)*.006);
-  next=p+Math.sign(delta)*Math.min(Math.abs(delta),Math.abs(move),limit);
-  if(Math.abs(move)>limit)velocity=(next-p)/dt;
- }else velocity=0;
- update(next);
+ const dt=now-stamp>55?16:Math.max(8,Math.min(30,now-stamp));stamp=now;
+ const ease=!reduced.matches&&Math.abs(delta)<.48&&Math.abs(delta)>.00035&&goal<2.28;
+ update(ease?p+delta*(1-Math.exp(-dt/68)):goal);
  if(ease&&host.getBoundingClientRect().bottom>=0)schedule()
 }
 function resize(){
