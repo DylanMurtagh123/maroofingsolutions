@@ -917,7 +917,7 @@
     </div>
 
     <header class="header" id="header">
-        <div class="container header__inner">
+        <div class="container header__inner" style="position:relative"><span aria-label="Test 01" style="position:absolute;top:3px;left:50%;font:700 11px/1.1 monospace;color:#ffa039;pointer-events:none">#01</span>
             <a href="index.html" class="logo" aria-label="MA Roofing Solutions Ltd home">
                 <img src="images/mars logo.png" alt="MA Roofing Solutions Ltd logo" />
             </a>
@@ -1346,9 +1346,53 @@ const photo=compact?layer(tourStage,canvas):null,attic=compact?layer($('#loftLay
 function filmNode(){return $('#film')}
 if(compact){
  canvas.style.display='none';
+ siteHeader.style.backdropFilter='none';siteHeader.style.webkitBackdropFilter='none';siteHeader.style.background='#0b0b0b';
  attic.style.background='transparent';
  $('#night').hidden=false;
  $('#night').style.maxWidth='none';
+}
+
+// Two permanent opaque surfaces. Paint only the back one, then promote it
+// after a paint opportunity. The front one stays fully opaque underneath.
+let front=0, pendingFrame=null, flipPending=false;
+const buffers=[];
+if(compact){
+ photo.style.cssText='position:absolute;inset:0;overflow:hidden;pointer-events:none;isolation:isolate';
+ for(let n=0;n<2;n++){
+  const panel=document.createElement('canvas');
+  panel.style.cssText='position:absolute;inset:auto;left:0;max-width:none;transform:translateZ(0);pointer-events:none';
+  panel.style.zIndex='0';
+  panel.hidden=true;
+  photo.append(panel);
+  buffers.push({panel,g:panel.getContext('2d',{alpha:false,willReadFrequently:true})})
+ }
+}
+function prepare(){
+ if(!pendingFrame)return;
+ const {im,crop,x,y,w,h}=pendingFrame;
+ pendingFrame=null;
+ const slot=1-front,{panel,g}=buffers[slot];
+ const visible=tourStage.clientWidth;
+ const dw=Math.min(960,Math.round(960*visible/w)),dh=540;
+ if(dw<1||!h)return;
+ if(panel.width!==dw||panel.height!==dh){panel.width=dw;panel.height=dh}
+ const [sx,sy,sw,sh]=crop||[0,0,im.naturalWidth,im.naturalHeight];
+ try{
+  g.drawImage(im,sx-x*sw/w,sy,visible*sw/w,sh,0,0,dw,dh);
+ }catch{return}
+ Object.assign(panel.style,{top:y+'px',width:'100%',height:h+'px',zIndex:'0'});
+ panel.hidden=false;
+ flipPending=true;
+ requestAnimationFrame(()=>requestAnimationFrame(()=>{
+  panel.style.zIndex='1';
+  buffers[front].panel.style.zIndex='0';
+  front=slot;flipPending=false;
+  if(pendingFrame)prepare()
+ }))
+}
+function placePhoto(im,crop,x,y,w,h){
+ pendingFrame={im,crop,x,y,w,h};
+ if(!flipPending)prepare()
 }
 function place(box,im,crop,x,y,w,h){
  const atlas=!!crop;
@@ -1370,7 +1414,7 @@ let focus=index>=425?.545+.13*Math.sin(Math.PI*(index-425)/121):index<=120?.545:
 let x=Math.min(0,Math.max(w-W,w*.5-W*focus)),y=(h-H)*.5;
 if(w<h){W*=.75;H*=.75;W=Math.max(W,w);H=W*9/16;y=h*.075;x=Math.min(0,Math.max(w-W,w*.5-W*focus));if(!compact){ctx.fillStyle='#0b1520';ctx.fillRect(0,0,w,y);ctx.fillRect(0,y+H,w,h)}}
 if(index===0){const r=compact?1:w/innerWidth;Object.assign($('#night').style,{left:x/r+'px',top:y/r+'px',width:W/r+'px',height:H/r+'px'})}
-if(compact){place(photo,im,crop,x,y,W,H);return [x,y,W,H]}ctx.imageSmoothingQuality="high";
+if(compact){placePhoto(im,crop,x,y,W,H);return [x,y,W,H]}ctx.imageSmoothingQuality="high";
 if(crop)ctx.drawImage(im,...crop,x,y,W,H);else ctx.drawImage(im,x,y,W,H);if(index===0)dusk(x,y,W,H);return [x,y,W,H]}
 const motes=$('#motes');
 let seed=795;
