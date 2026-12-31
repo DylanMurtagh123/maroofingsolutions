@@ -1,0 +1,89 @@
+.ma-header {
+    position: sticky;
+    top: 0;
+    z-index: 100;
+    background: rgba(15,15,15,0.94);
+    backdrop-filter: blur(14px);
+    border-bottom: 1px solid var(--border);
+}
+.ma-header.scrolled { box-shadow: 0 10px 40px rgba(0,0,0,0.35); }
+.ma-header__inner {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 1.25rem;
+    padding: 0.85rem 0;
+}
+.ma-lockup {display:inline-flex;align-items:center;gap:.36em;font-size:clamp(18px,4.9vw,29px);color:white;white-space:nowrap;line-height:1}
+/* Show the original emblem only, leaving the lettering as live text. */
+.ma-lockup .ma-orbit {
+    flex:none;
+    width:2.9em;
+    aspect-ratio:86 / 54;
+    background:url("images/mars%20logo.png") 48.4375% 8.69565% / 174.4186% auto no-repeat;
+    mix-blend-mode:screen;
+}
+.ma-lockup strong {display:block;font-weight:800;letter-spacing:-.045em}
+.ma-lockup b {color:#ff811e;font-weight:inherit}
+.ma-lockup small {display:block;font-size:.375em;letter-spacing:.39em;margin:.46em 0 0 .16em;font-weight:700}
+.ma-header__actions { display: flex; align-items: center; gap: 0.8rem; }
+.ma-phone-link {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.45rem;
+    font-weight: 700;
+    font-size: 0.9rem;
+    color: #fff;
+    white-space: nowrap;
+}
+.ma-hamburger {display:flex;flex-direction:column;align-items:center;justify-content:center;gap:5px;
+    background:#222;border:1px solid #ffffff30;border-radius:8px;width:46px;height:46px;cursor:pointer}
+.ma-hamburger span {background:#ff811e;width:22px;height:2px;transition:var(--transition)}
+.ma-hamburger:hover,.ma-hamburger.open {border-color:#ff811e}
+.ma-hamburger.open span:nth-child(1) { transform: translateY(7px) rotate(45deg); }
+.ma-hamburger.open span:nth-child(2) { opacity: 0; }
+.ma-hamburger.open span:nth-child(3) { transform: translateY(-7px) rotate(-45deg); }
+.ma-mobile-nav {display:none;position:absolute;right:max(4%,calc(50% - 610px));top:100%;
+    width:min(92%,560px);background:#171717;border:1px solid #ffffff20;border-radius:0 0 14px 14px;
+    box-shadow:0 16px 42px #0006;max-height:calc(100dvh - 94px);overflow:auto;overscroll-behavior:contain}
+.ma-mobile-nav.open {display:block}
+.ma-menu-columns {display:grid;grid-template-columns:1fr 1fr;gap:24px;padding:24px}
+.ma-menu-columns strong {display:block;font-size:12px;letter-spacing:.1em;text-transform:uppercase;color:#ff903e;margin-bottom:8px}
+.ma-menu-columns :is(a,button) {display:flex;align-items:center;min-height:44px;width:100%;text-align:left;font:600 15px var(--font-body);
+    color:white;background:none;border:0;border-bottom:1px solid #ffffff13;cursor:pointer}
+.ma-menu-columns :is(a,button):hover,.ma-phone-link i {color:#ff811e}
+@media(max-width:520px){
+    .ma-menu-columns {grid-template-columns:1fr;padding:16px 22px}
+    .ma-header__inner {gap:6px}
+    .ma-header__actions {gap:6px}
+    .ma-header__actions .ma-phone-link {display:flex;justify-content:center;width:44px;height:44px;font-size:18px}
+    .ma-phone-link span {display:none}
+}
+
+.ma-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.55rem;
+    padding: 0.9rem 1.5rem;
+    background: var(--orange);
+    color: #fff;
+    border: 1px solid var(--orange);
+    font-size: 0.84rem;
+    font-weight: 700;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    cursor: pointer;
+    transition: transform var(--transition), background var(--transition), border-color var(--transition);
+    clip-path: polygon(0 0, calc(100% - 12px) 0, 100% 12px, 100% 100%, 12px 100%, 0 calc(100% - 12px));
+}
+.ma-btn:hover { background: var(--orange-dark); border-color: var(--orange-dark); transform: translateY(-2px); }
+
+.ma-header__inner {width:min(1220px,92%);margin-inline:auto}
+.ma-header a {text-decoration:none}
+.ma-mobile-nav {width:min(92%,340px)}
+.ma-menu-columns {grid-template-columns:1fr;gap:16px}
+.ma-menu-columns > .ma-btn {background:#e8650a;justify-content:center;font-size:13px;font-weight:700}
+.ma-menu-columns > .ma-btn:hover {background:#c4530a;color:white}
+.ma-menu-columns a[aria-current="page"] {color:#ff913c}
+@media(max-width:720px){.ma-header__actions .ma-btn {display:none}}
